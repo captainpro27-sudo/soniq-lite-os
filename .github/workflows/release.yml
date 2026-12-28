@@ -81,7 +81,17 @@ jobs:
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .body' | sed -n 's/^SONIQ_VERSION_CODE: \([0-9]*\)\r*$/\1/p' | sort -n | tail -1)
           test "$code" -gt "${latest:-48}"
           printf 'SONIQ_VERSION_CODE: %s\n\nSigned Lite OS build.\n' "$code" > notes.txt
-          gh release create "v$version" soniq-lite.apk soniq-lite.apk.sha256 --target "$GITHUB_SHA" --title "SONIQ Lite OS v$version" --notes-file notes.txt --draft
-          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --jq '.assets[] | select(.name == "soniq-lite.apk") | .digest')
-          test "$digest" = "sha256:$(cut -d' ' -f1 soniq-lite.apk.sha256)"
-          gh release edit "v$version" --draft=false --latest
+          tag="v$version"
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft == true and .tag_name == \"$tag\") | .id")
+          if [[ -z "$release_id" ]]; then
+            gh release create "$tag" soniq-lite.apk soniq-lite.apk.sha256 --target "$GITHUB_SHA" --title "SONIQ Lite OS v$version" --notes-file notes.txt --draft
+            release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft == true and .tag_name == \"$tag\") | .id")
+          fi
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/releases/$release_id"
+          test "$(gh api "$endpoint" --jq '.target_commitish')" = "$GITHUB_SHA"
+          for asset in soniq-lite.apk soniq-lite.apk.sha256; do
+            digest=$(gh api "$endpoint/assets" --paginate --jq ".[] | select(.name == \"$asset\") | .digest")
+            test "$digest" = "sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
+          done
+          gh api --method PATCH "$endpoint" -F draft=false -f make_latest=true --jq '.html_url'
