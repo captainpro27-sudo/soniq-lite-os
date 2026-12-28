@@ -1,0 +1,1 @@
+Experimental factory cooperation: keep full-screen boot and confirmed auto HDMI enabled. tvsetfull=0 retains v0.12.4 behavior; tvsetfull=1 enables conservative factory cooperation. No activity launch in cooperation mode. If native root is not foreground, leave untouched. Restore tvsetfull=0 to return to prior behavior. Source only; not compiled or device tested.

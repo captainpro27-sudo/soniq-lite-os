@@ -1,0 +1,5 @@
+SONIQ Lite OS 0.11.0 — experimental full-screen startup
+Based on 0.9.1. Same application ID, min/target API 19. Build with Android Studio and the same signing key. New mode off by default. No root or firmware writes by the app.
+First install and test with tvsetfull=1. In Gaming setup confirm HDMI and enable Auto startup, then enable Full-screen boot. Set tvsetfull=0 via ADB only after enabling the mode. Reboot and measure power-to-full-screen HDMI. The controller runs after BOOT_COMPLETED, checks input and foreground, and requests native RootActivity with isSourceChange=true and flags 0x10200000. No repeated launch on failure. Unknown input is left untouched. Foreground other than factory launcher is left alone. Launch request does not prove picture is visible.
+Rollback: adb shell settings put system tvsetfull 1; disable Full-screen boot in app; reboot. If ADB unavailable use manual SOURCE if responsive; do not repeatedly power cycle. No independent firmware recovery verified.
+Source only: no Android SDK/Gradle build or device testing performed in this environment.

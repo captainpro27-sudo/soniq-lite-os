@@ -1,0 +1,10 @@
+.gradle/
+.idea/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.p12
+*.pfx
+/SONIQ_Lite_OS_GitHub_Automation.zip

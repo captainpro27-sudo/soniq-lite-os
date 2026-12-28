@@ -1,0 +1,4 @@
+SONIQ Lite OS 0.8.0 — launcher transition preview
+Based on uploaded 0.6.4. Gaming setup > Power diagnostics > HOME details.
+Request HOME uses ordinary HOME resolution; Choose once uses Android chooser and does not set a default. Test native TV explicitly opens RootActivity without changing source; this is not a cold-start initialisation test. Refresh shows resolver and candidates. Original HOME remains enabled. No automatic preference changes, component disables, root calls or firmware writes added. Existing boot receiver and HDMI switching unchanged.
+Install using same Android Studio signing key. Test native TV with Steam Deck already selected; test HOME Just once if offered. If chooser is bypassed, report it. Do not disable factory launcher. Recovery: adb shell am start -n com.android.mslauncher/.LauncherActivity. If a default was manually set, clear it using Android app settings if available. Source only; not compiled or hardware tested.

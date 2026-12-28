@@ -1,0 +1,1 @@
+v0.18.1: standard boot controller retained; opt-in lightweight HOME on next boot, black view until native TV or 12-second visible timeout, remote key restores menu. Normal HOME after pause restores UI. Early HOME experiment removed. No firmware or Guard changes. Timing screen records lightweight HOME use. Build with existing signing key. Hardware validation required.

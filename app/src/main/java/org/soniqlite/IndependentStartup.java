@@ -1,0 +1,34 @@
+package org.soniqlite;
+import android.content.*;
+import android.app.ActivityManager;
+import android.os.SystemClock;
+import java.util.List;
+
+/** Validated automatic HDMI boot path. No package or firmware changes. */
+final class IndependentStartup {
+ static boolean allowed(SharedPreferences p,int port){return p.getBoolean("auto_hdmi",false)&&p.getBoolean("hdmi_confirmed",false)&&p.getInt("gaming_hdmi",1)==port;}
+ static boolean run(Context c,SharedPreferences p,int port){
+  // BootReceiver already durably claims the boot before this method runs.
+  if(p.getBoolean("independent_boot",false))p.edit().putBoolean("independent_boot",false).apply();
+  try{
+   HdmiInput input=null; Object current=null;
+   for(int i=0;i<8&&allowed(p,port);i++){
+    try{HdmiInput candidate=new HdmiInput(port);Object value=candidate.current();if(value instanceof Enum&&!((Enum<?>)value).name().matches(".*(NONE|MAX|INVALID).*")){input=candidate;current=value;break;}}catch(Exception|LinkageError e){android.util.Log.w("SoniqLite","Startup API not ready",e);}
+    Thread.sleep(250);
+   }
+   if(input==null||!allowed(p,port)){BootReceiver.record(p,"Independent startup: input unavailable or cancelled");return false;}
+   if(!input.target.equals(current)){
+    long start=SystemClock.elapsedRealtime();p.edit().putLong("hdmi_request_ms",start).apply();input.select();p.edit().putLong("hdmi_call_ms",SystemClock.elapsedRealtime()-start).apply();
+   }
+   boolean confirmed=false;
+   for(int i=0;i<9&&allowed(p,port);i++){if(input.target.equals(input.current())){confirmed=true;break;}Thread.sleep(250);}
+   if(!confirmed||!allowed(p,port)){BootReceiver.record(p,"Independent startup: HDMI unconfirmed; no launch");return false;}
+   ActivityManager am=(ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE);
+   List<ActivityManager.RunningTaskInfo> tasks=am.getRunningTasks(1);
+   ComponentName top=tasks==null||tasks.isEmpty()?null:tasks.get(0).topActivity;
+   if(top!=null&&"mstar.tvsetting.ui.RootActivity".equals(top.getClassName())){BootReceiver.record(p,"Independent startup: HDMI confirmed; native TV already foreground");GuardAck.send(c);return true;}
+   if(!allowed(p,port))return false;
+   HardwareCompatibility.launch(c,port);p.edit().putLong("boot_native_ms",SystemClock.elapsedRealtime()).apply();BootReceiver.record(p,"Independent startup: HDMI confirmed; native launch requested; picture unverified");GuardAck.send(c);return true;
+  }catch(Exception|LinkageError e){BootReceiver.record(p,"Independent startup failed: "+HardwareCompatibility.error(e));return false;}
+ }
+}
