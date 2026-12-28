@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 android { namespace 'org.soniqlite'; compileSdk 34
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
- defaultConfig { applicationId 'org.soniqlite'; minSdk 19; targetSdk 19; versionCode 53; versionName '1.1.10' }
+ defaultConfig { applicationId 'org.soniqlite'; minSdk 19; targetSdk 19; versionCode 54; versionName '1.1.11' }
  // Dedicated legacy TV distribution, not Google Play.
  lint { disable 'ExpiredTargetSdkVersion' }
 }
