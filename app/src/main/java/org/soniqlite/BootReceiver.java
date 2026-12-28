@@ -4,7 +4,27 @@ import android.os.SystemClock;
 public class BootReceiver extends BroadcastReceiver {
  static boolean nativeHome(Context c){try{android.content.pm.ResolveInfo r=c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);return r!=null&&r.activityInfo!=null&&"org.soniqhome".equals(r.activityInfo.packageName)&&"org.soniqhome.HomeActivity".equals(r.activityInfo.name);}catch(Exception e){return false;}}
  static final Object STARTUP_LOCK=new Object();
- private static boolean handledThisProcess=false;
+ private static volatile boolean handledThisProcess=false;
+ private static String earlyAcceptedBoot="";
+ static void tryEarly(Context c,SharedPreferences p,java.util.concurrent.atomic.AtomicBoolean cancelled){
+  synchronized(STARTUP_LOCK){
+   try{
+    String id=PowerDiagnostics.read("/proc/sys/kernel/random/boot_id"); int port=p.getInt("gaming_hdmi",1);
+    if(cancelled.get()||handledThisProcess||id.isEmpty()||"Unavailable".equals(id)||id.equals(earlyAcceptedBoot)||id.equals(p.getString("alpha4_accepted_boot",""))||id.equals(p.getString("startup_handled_boot_id",""))||!id.equals(p.getString("light_used_id",""))||port<1||port>3||!p.getBoolean("alpha4_early",false)||!p.getBoolean("light_persistent",false)||!IndependentStartup.allowed(p,port)||!nativeHome(c))return;
+    // Conservative trial: never change input before the standard receiver.
+    HdmiInput input=new HdmiInput(port);if(!input.target.equals(input.current()))return;
+    android.app.ActivityManager am=(android.app.ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE);
+    java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks=am.getRunningTasks(1);
+    if(tasks==null||tasks.isEmpty()||tasks.get(0).topActivity==null||!new ComponentName(c,MainActivity.class).equals(tasks.get(0).topActivity))return;
+    if(cancelled.get()||handledThisProcess||!IndependentStartup.allowed(p,port)||!p.getBoolean("alpha4_early",false))return;
+    HardwareCompatibility.launch(c,port);
+    earlyAcceptedBoot=id;
+    boolean saved=p.edit().putString("alpha4_accepted_boot",id).putString("startup_path","Alpha4 readiness gated").putLong("boot_native_ms",SystemClock.elapsedRealtime()).commit();
+    record(p,"Alpha4 early launch accepted; picture unverified; durable record="+saved);GuardAck.send(c);
+   }catch(Exception|LinkageError e){android.util.Log.w("SoniqLite","Alpha4 early attempt failed; standard fallback retained",e);}
+  }
+ }
+
  private static synchronized boolean claimBoot(SharedPreferences p){
   if(handledThisProcess)return false;
   String id=PowerDiagnostics.read("/proc/sys/kernel/random/boot_id");
@@ -22,6 +42,10 @@ public class BootReceiver extends BroadcastReceiver {
   android.util.Log.i("SoniqLite","Startup profile: boot claim ms="+(SystemClock.elapsedRealtime()-received));
   final PendingResult pending=goAsync();
   new Thread(()->{try{synchronized(STARTUP_LOCK){
+  String bootId=PowerDiagnostics.read("/proc/sys/kernel/random/boot_id");
+  if(!bootId.isEmpty()&&!"Unavailable".equals(bootId)&&(bootId.equals(earlyAcceptedBoot)||bootId.equals(p.getString("alpha4_accepted_boot","")))){
+   p.edit().putLong("boot_broadcast_ms",received).apply();android.util.Log.i("SoniqLite","Alpha4 standard launch skipped: early request accepted");return;
+  }
   p.edit().putLong("boot_broadcast_ms",received).remove("early_once").remove("light_once").remove("light_armed_id").putString("startup_path","BOOT_COMPLETED standard").remove("boot_check_end_ms").remove("boot_native_ms").remove("boot_top").remove("boot_launch_top").remove("boot_lite_ms").remove("hdmi_request_ms").remove("hdmi_call_ms").putString("boot_outcome","Auto HDMI off or unconfirmed").apply();
   if(!p.getBoolean("auto_hdmi",false)||!p.getBoolean("hdmi_confirmed",false)){p.edit().putBoolean("independent_boot",false).commit();return;}
    long diagnosticStart=SystemClock.elapsedRealtime();
