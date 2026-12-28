@@ -77,6 +77,21 @@ final class OtaCheck {
   }finally{if(!ready)apk.delete();}
  }
  static void clearStage(Context app){File dir=app.getDir("installer_stage",Context.MODE_PRIVATE);new File(dir,"update.apk").delete();dir.setExecutable(false,false);dir.setExecutable(true,true);}
+ static void reconcileInstalled(Context app){
+  try{
+   android.content.SharedPreferences p=app.getSharedPreferences("ota",0);
+   PackageInfo current=app.getPackageManager().getPackageInfo(app.getPackageName(),0);
+   int verified=p.getInt("verifiedCode",-1), pending=p.getInt("pendingInstallCode",-1);
+   if(verified>0&&verified<=current.versionCode){
+    clearStage(app);
+    File apk=new File(app.getFilesDir(),"ota/verified.apk");
+    if(!apk.exists()||apk.delete())p.edit().remove("verifiedCode").remove("verifiedDigest").apply();
+   }
+   if(pending>0&&pending<=current.versionCode){
+    p.edit().remove("pendingInstallCode").putString("lastInstallStatus","Installed version confirmed: "+current.versionName+" ("+current.versionCode+")").apply();
+   }
+  }catch(Exception e){android.util.Log.w("SoniqLite","OTA reconciliation failed",e);}
+ }
  private static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(Locale.US,"%02x",b&255));return s.toString();}
  private static HttpsURLConnection connect(URL u,Tls12Factory tls)throws Exception{if(!"https".equals(u.getProtocol())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("HTTPS URL required");HttpsURLConnection c=(HttpsURLConnection)u.openConnection();c.setSSLSocketFactory(tls);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(false);c.setRequestProperty("User-Agent","SONIQ-Lite-OS/1.1.10");return c;}
  private static HttpsURLConnection openDownload(URL u,Tls12Factory tls)throws Exception{for(int i=0;i<5;i++){String h=u.getHost().toLowerCase(Locale.US);if(!h.equals("github.com")&&!h.equals("release-assets.githubusercontent.com")&&!h.equals("objects.githubusercontent.com"))throw new IOException("Unexpected download host");HttpsURLConnection c=connect(u,tls);boolean keep=false;try{int status=c.getResponseCode();if(status==200){keep=true;return c;}if(status!=301&&status!=302&&status!=303&&status!=307&&status!=308)throw new IOException("Download HTTP "+status);String location=c.getHeaderField("Location");if(location==null)throw new IOException("Missing redirect");u=new URL(u,location);}finally{if(!keep)c.disconnect();}}throw new IOException("Too many redirects");}
