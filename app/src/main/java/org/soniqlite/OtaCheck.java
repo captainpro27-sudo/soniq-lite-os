@@ -33,6 +33,7 @@ final class OtaCheck {
   long size=asset.optLong("size",-1);if(size<=0||size>MAX)throw new IOException("Invalid APK size");
   if(!download)return summary+"\nUpdate available: "+size/1024+" KiB\n"+body.substring(0,Math.min(body.length(),240))+"\nSelect Download update to verify APK.";
   File dir=new File(app.getFilesDir(),"ota");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create OTA directory");
+  clearPartialDownloads(dir);
   File verified=new File(dir,"verified.apk");if(verified.exists()&&!verified.delete())throw new IOException("Cannot clear previous APK");
   if(dir.getUsableSpace()<size+8*1024*1024)throw new IOException("Insufficient storage");
   temp=File.createTempFile("download-",".part",dir);
@@ -47,9 +48,9 @@ final class OtaCheck {
   if(current.signatures==null||candidate.signatures==null||current.signatures.length==0||!new HashSet<Signature>(Arrays.asList(current.signatures)).equals(new HashSet<Signature>(Arrays.asList(candidate.signatures))))throw new IOException("APK signing certificate mismatch");
   if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Cancelled");
   if(!temp.renameTo(verified))throw new IOException("Cannot retain verified APK");
-  if(!app.getSharedPreferences("ota",0).edit().putString("verifiedDigest",digest.substring(7)).putInt("verifiedCode",code).commit())throw new IOException("Cannot save verification record");
+  if(!app.getSharedPreferences("ota",0).edit().putString("verifiedDigest",digest.substring(7)).putInt("verifiedCode",code).commit()){verified.delete();throw new IOException("Cannot save verification record");}
   return summary+"\nDownload verified: SHA-256, package, version and signing certificate match.\nSaved privately. Select Install update.";
- }catch(Exception | LinkageError e){return "Update failed: "+e.getClass().getSimpleName()+"\n"+String.valueOf(e.getMessage());}finally{if(temp!=null)temp.delete();}}
+ }catch(Exception | LinkageError e){if(Thread.currentThread().isInterrupted()||e instanceof InterruptedIOException&&!(e instanceof java.net.SocketTimeoutException))return "Update cancelled. Download again when ready.";return "Update failed: "+e.getClass().getSimpleName()+"\n"+String.valueOf(e.getMessage());}finally{if(temp!=null)temp.delete();}}
  static String verifyInstall(Context app)throws Exception{return verifyFile(app,new File(app.getFilesDir(),"ota/verified.apk"));}
  static String verifyFile(Context app,File f)throws Exception{
   android.content.SharedPreferences p=app.getSharedPreferences("ota",0);
@@ -74,9 +75,9 @@ final class OtaCheck {
    verifyFile(app,apk);
    if(!apk.setReadable(true,false)||!dir.setExecutable(true,false))throw new IOException("Cannot share staged APK with legacy installer");
    ready=true;return apk;
-  }finally{if(!ready)apk.delete();}
+  }finally{if(!ready)clearStage(app);}
  }
- static void clearStage(Context app){File dir=app.getDir("installer_stage",Context.MODE_PRIVATE);new File(dir,"update.apk").delete();dir.setExecutable(false,false);dir.setExecutable(true,true);}
+ static void clearStage(Context app){File dir=app.getDir("installer_stage",Context.MODE_PRIVATE);File apk=new File(dir,"update.apk");if(apk.exists()){apk.setReadable(false,false);apk.setReadable(true,true);if(!apk.delete())android.util.Log.w("SoniqLite","Could not remove staged APK");}dir.setExecutable(false,false);dir.setExecutable(true,true);}
  static void reconcileInstalled(Context app){
   try{
    android.content.SharedPreferences p=app.getSharedPreferences("ota",0);
@@ -107,6 +108,11 @@ final class OtaCheck {
    +"\nPending install code: "+p.getInt("pendingInstallCode",-1)
    +"\nAvailable app storage: "+(app.getFilesDir().getUsableSpace()/1048576)+" MiB"
    +"\n"+p.getString("lastInstallStatus","No installation result recorded");
+ }
+ private static void clearPartialDownloads(File dir)throws IOException{
+  File[] parts=dir.listFiles((d,n)->n.startsWith("download-")&&n.endsWith(".part"));
+  if(parts==null)throw new IOException("Cannot inspect OTA directory");
+  for(File part:parts)if(part.isFile()&&!part.delete())throw new IOException("Cannot remove incomplete download");
  }
  private static String fileStatus(File f){return f.exists()?f.length()+" bytes":"Absent";}
  private static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(Locale.US,"%02x",b&255));return s.toString();}
