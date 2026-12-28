@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
  private static final int OTA_INSTALL_REQUEST=817;
  private void installOta(final LinearLayout screen,final TextView result){
   if(otaBusy)return;
-  if(Settings.Global.getInt(getContentResolver(),"install_non_market_apps",0)==0){
+  if(Settings.Secure.getInt(getContentResolver(),"install_non_market_apps",-1)==0){
    new AlertDialog.Builder(this).setTitle("Installation permission").setMessage("Android blocks unknown-source apps. In SONIQ application settings enable Allow installation of app store apps temporarily, then return and select Install update again. Disable it after the update.").setNegativeButton("Cancel",null).setPositiveButton("Settings",(d,w)->{try{startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));}catch(Exception e){result.setText("Open SONIQ application settings manually.");}}).show();return;
   }
   otaBusy=true;result.setText("Rechecking downloaded APK...");
