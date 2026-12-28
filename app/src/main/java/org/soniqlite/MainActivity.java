@@ -19,16 +19,38 @@ public class MainActivity extends Activity {
   handler.postDelayed(restoreHome,12000);return true;
  }
 
+ // Alpha3 observation only: no native calls, property writes or startup claims.
+ private long readinessDeadline;
+ private String lastReadiness;
+ private java.lang.reflect.Method readinessGetter;
+ private final Runnable readinessProbe=new Runnable(){public void run(){
+  if(!lightweight||!resumed||SystemClock.elapsedRealtime()>readinessDeadline)return;
+  try{
+   if(readinessGetter==null)readinessGetter=Class.forName("android.os.SystemProperties").getMethod("get",String.class,String.class);
+   String[] keys={"mstar.hw.init","mstar.audio.init","init.svc.tvservice","init.svc.bootanim","service.bootanim.exit","mstar.videoadvert.finished","mstar.lvds-off","sys.boot_completed"};
+   StringBuilder state=new StringBuilder();
+   for(String key:keys)state.append(key).append('=').append(readinessGetter.invoke(null,key,"Unavailable")).append(' ');
+   String snapshot=state.toString();
+   if(!snapshot.equals(lastReadiness)){lastReadiness=snapshot;android.util.Log.i("SoniqLite","Readiness profile: elapsed ms="+SystemClock.elapsedRealtime()+" "+snapshot);}
+   handler.postDelayed(this,250);
+  }catch(Exception|LinkageError e){android.util.Log.w("SoniqLite","Readiness profile unavailable",e);}
+ }};
+ private void startReadinessProbe(){
+  if(!lightweight||!getPreferences(0).getBoolean("alpha3_readiness",false))return;
+  readinessDeadline=SystemClock.elapsedRealtime()+8000;lastReadiness=null;
+  handler.removeCallbacks(readinessProbe);handler.post(readinessProbe);
+ }
+ private void cancelReadinessProbe(){handler.removeCallbacks(readinessProbe);}
  private void cancelHardwareCheck(){if(hardwareCheck!=null){handler.removeCallbacks(hardwareCheck);hardwareCheck=null;}}
  static boolean isHomeVisible(){return (active!=null&&active.resumed&&active.home&&!active.explicitExit)||SystemClock.elapsedRealtime()-lastHomePause<500;}
  LinearLayout root; boolean home=true; int blue=0xff2684ff; int theme=0; TextView status; Handler handler=new Handler(); final Runnable tick=new Runnable(){public void run(){updateStatus();handler.postDelayed(this,30000);}};
  int panel(){return theme==1?0xff111111:theme==2?0xff24435a:0xff202d40;}
  void updateStatus(){if(status==null)return;String connection="Network disconnected";try{android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);android.net.NetworkInfo eth=cm.getNetworkInfo(android.net.ConnectivityManager.TYPE_ETHERNET);android.net.NetworkInfo wifi=cm.getNetworkInfo(android.net.ConnectivityManager.TYPE_WIFI);if(eth!=null&&eth.isConnected())connection="Ethernet connected";else if(wifi!=null&&wifi.isConnected())connection="Wi-Fi connected";else {android.net.NetworkInfo n=cm.getActiveNetworkInfo();if(n!=null&&n.isConnected())connection=n.getTypeName()+" connected";}}catch(Exception e){connection="Network status unavailable";}status.setText(android.text.format.DateFormat.getTimeFormat(this).format(new Date())+"  |  "+connection);}
 
- @Override protected void onResume(){super.onResume();active=this;lastHomePause=-10000;explicitExit=false;resumed=true;handler.removeCallbacks(tick);if(lightweight&&lightweightPaused){restoreHome.run();}else if(!lightweight)tick.run();}
- @Override protected void onPause(){cancelHardwareCheck();lastHomePause=home&&!explicitExit?SystemClock.elapsedRealtime():-10000;resumed=false;if(lightweight)lightweightPaused=true;if(active==this)active=null;handler.removeCallbacks(tick);super.onPause();}
- @Override protected void onDestroy(){cancelHardwareCheck();stopMenuWatch();handler.removeCallbacks(tick);handler.removeCallbacks(restoreHome);super.onDestroy();}
- @Override protected void onNewIntent(Intent i){cancelHardwareCheck();super.onNewIntent(i);setIntent(i);lightweight=false;handler.removeCallbacks(restoreHome);showHome();}
+ @Override protected void onResume(){super.onResume();active=this;lastHomePause=-10000;explicitExit=false;resumed=true;handler.removeCallbacks(tick);if(lightweight&&lightweightPaused){restoreHome.run();}else if(!lightweight)tick.run();startReadinessProbe();}
+ @Override protected void onPause(){cancelReadinessProbe();cancelHardwareCheck();lastHomePause=home&&!explicitExit?SystemClock.elapsedRealtime():-10000;resumed=false;if(lightweight)lightweightPaused=true;if(active==this)active=null;handler.removeCallbacks(tick);super.onPause();}
+ @Override protected void onDestroy(){cancelReadinessProbe();cancelHardwareCheck();stopMenuWatch();handler.removeCallbacks(tick);handler.removeCallbacks(restoreHome);super.onDestroy();}
+ @Override protected void onNewIntent(Intent i){cancelReadinessProbe();cancelHardwareCheck();super.onNewIntent(i);setIntent(i);lightweight=false;handler.removeCallbacks(restoreHome);showHome();}
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  public void onCreate(Bundle b){super.onCreate(b); OtaCheck.reconcileInstalled(this); theme=getPreferences(0).getInt("theme",0); if(!beginLightweight())showHome(); }
  TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(Color.WHITE);return t;}
@@ -97,6 +119,7 @@ public class MainActivity extends Activity {
   r=row();tile(r,"Test HDMI","",()->switchHdmi());tile(r,"Confirm test worked","",()->confirmHdmi());
   r=row();tile(r,"Auto startup",getPreferences(0).getBoolean("auto_hdmi",false)?"On":"Off",()->{if(getPreferences(0).getBoolean("auto_hdmi",false)){getPreferences(0).edit().putBoolean("auto_hdmi",false).putBoolean("light_persistent",false).commit();gamingSetup();}else if(getPreferences(0).getBoolean("hdmi_confirmed",false)&&BootReceiver.nativeHome(this)){getPreferences(0).edit().putBoolean("auto_hdmi",true).commit();gamingSetup();}else Toast.makeText(this,"Confirm HDMI and restore native HOME first",Toast.LENGTH_LONG).show();});
   tile(r,"Home layout",getPreferences(0).getBoolean("gaming_home",true)?"Gaming":"Classic",()->{getPreferences(0).edit().putBoolean("gaming_home",!getPreferences(0).getBoolean("gaming_home",true)).commit();showHome();});
+  r=row();tile(r,"Readiness profiling",getPreferences(0).getBoolean("alpha3_readiness",false)?"On":"Off",()->{SharedPreferences prefs=getPreferences(0);if(!prefs.edit().putBoolean("alpha3_readiness",!prefs.getBoolean("alpha3_readiness",false)).commit())Toast.makeText(this,"Save failed",Toast.LENGTH_LONG).show();gamingSetup();});
   r=row();tile(r,"Lightweight startup",getPreferences(0).getBoolean("light_persistent",false)?"On":"Off",()->toggleLightweight());tile(r,"Startup timing","",()->startupTiming());tile(r,"Power diagnostics","",()->powerDiagnostics());tile(r,"Back","",()->showHome()).requestFocus();}
  private void toggleLightweight(){
   SharedPreferences p=getPreferences(0); boolean enabled=p.getBoolean("light_persistent",false);
@@ -220,7 +243,7 @@ public class MainActivity extends Activity {
  void favourites(){appList(true);}
  void openOriginalHome(){explicitExit=true;lastHomePause=-10000;stopMenuWatch();Intent i=new Intent(Intent.ACTION_MAIN);i.addCategory(Intent.CATEGORY_HOME);i.setClassName("com.android.mslauncher","com.android.mslauncher.LauncherActivity");intent(i);}
  void openSource(){stopMenuWatch();Intent i=new Intent("com.mstar.tvsetting.hotkey.intent.action.InputSourceListViewActivity");i.setClassName("com.mstar.tvsetting.hotkey","com.mstar.tvsetting.hotkey.InputSourceListViewActivity");intent(i);}
- @Override public boolean dispatchKeyEvent(KeyEvent event){if(lightweight&&event.getAction()==KeyEvent.ACTION_DOWN){restoreHome.run();return true;}if(event.getKeyCode()==KeyEvent.KEYCODE_MENU){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)openTvMenu();return true;}if(event.getKeyCode()==KeyEvent.KEYCODE_TV_INPUT){if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)openSource();return true;}return super.dispatchKeyEvent(event);}
+ @Override public boolean dispatchKeyEvent(KeyEvent event){if(lightweight&&event.getAction()==KeyEvent.ACTION_DOWN){cancelReadinessProbe();restoreHome.run();return true;}if(event.getKeyCode()==KeyEvent.KEYCODE_MENU){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0)openTvMenu();return true;}if(event.getKeyCode()==KeyEvent.KEYCODE_TV_INPUT){if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)openSource();return true;}return super.dispatchKeyEvent(event);}
  void launch(String pkg){Intent i=getPackageManager().getLaunchIntentForPackage(pkg);if(i==null){Toast.makeText(this,"No public launch activity: "+pkg,Toast.LENGTH_LONG).show();return;}intent(i);}
  void intent(Intent i){explicitExit=true;stopMenuWatch();try{startActivity(i);}catch(SecurityException e){Toast.makeText(this,"TV firmware restricts this activity. Use the original remote or ADB.",Toast.LENGTH_LONG).show();android.util.Log.w("SoniqLite","Activity permission denied: "+i,e);}catch(ActivityNotFoundException e){Toast.makeText(this,"TV activity not available",Toast.LENGTH_LONG).show();android.util.Log.w("SoniqLite","Activity missing: "+i,e);}}
  final android.util.LruCache<String,Bitmap> iconCache=new android.util.LruCache<String,Bitmap>(48);
