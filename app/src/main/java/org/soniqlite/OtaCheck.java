@@ -50,8 +50,8 @@ final class OtaCheck {
   if(!app.getSharedPreferences("ota",0).edit().putString("verifiedDigest",digest.substring(7)).putInt("verifiedCode",code).commit())throw new IOException("Cannot save verification record");
   return summary+"\nDownload verified: SHA-256, package, version and signing certificate match.\nSaved privately. Select Install update.";
  }catch(Exception | LinkageError e){return "Update failed: "+e.getClass().getSimpleName()+"\n"+String.valueOf(e.getMessage());}finally{if(temp!=null)temp.delete();}}
- static String verifyInstall(Context app)throws Exception{
-  File f=new File(app.getFilesDir(),"ota/verified.apk");
+ static String verifyInstall(Context app)throws Exception{return verifyFile(app,new File(app.getFilesDir(),"ota/verified.apk"));}
+ static String verifyFile(Context app,File f)throws Exception{
   android.content.SharedPreferences p=app.getSharedPreferences("ota",0);
   if(!f.isFile()||f.length()<=0||f.length()>MAX)throw new IOException("Download update first");
   MessageDigest md=MessageDigest.getInstance("SHA-256");
@@ -63,8 +63,22 @@ final class OtaCheck {
   if(current.signatures==null||candidate.signatures==null||current.signatures.length==0||!new HashSet<Signature>(Arrays.asList(current.signatures)).equals(new HashSet<Signature>(Arrays.asList(candidate.signatures))))throw new IOException("APK signing certificate mismatch");
   return candidate.versionName+" ("+candidate.versionCode+")";
  }
+ static File legacyStage(Context app)throws Exception{
+  verifyInstall(app);
+  File dir=app.getDir("installer_stage",Context.MODE_PRIVATE);
+  File apk=new File(dir,"update.apk");
+  if(apk.exists()&&!apk.delete())throw new IOException("Cannot clear old staging file");
+  boolean ready=false;
+  try{
+   try(InputStream in=new FileInputStream(new File(app.getFilesDir(),"ota/verified.apk"));FileOutputStream out=new FileOutputStream(apk)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);out.getFD().sync();}
+   verifyFile(app,apk);
+   if(!apk.setReadable(true,false)||!dir.setExecutable(true,false))throw new IOException("Cannot share staged APK with legacy installer");
+   ready=true;return apk;
+  }finally{if(!ready)apk.delete();}
+ }
+ static void clearStage(Context app){File dir=app.getDir("installer_stage",Context.MODE_PRIVATE);new File(dir,"update.apk").delete();dir.setExecutable(false,false);dir.setExecutable(true,true);}
  private static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(Locale.US,"%02x",b&255));return s.toString();}
- private static HttpsURLConnection connect(URL u,Tls12Factory tls)throws Exception{if(!"https".equals(u.getProtocol())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("HTTPS URL required");HttpsURLConnection c=(HttpsURLConnection)u.openConnection();c.setSSLSocketFactory(tls);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(false);c.setRequestProperty("User-Agent","SONIQ-Lite-OS/1.1.8");return c;}
+ private static HttpsURLConnection connect(URL u,Tls12Factory tls)throws Exception{if(!"https".equals(u.getProtocol())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("HTTPS URL required");HttpsURLConnection c=(HttpsURLConnection)u.openConnection();c.setSSLSocketFactory(tls);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(false);c.setRequestProperty("User-Agent","SONIQ-Lite-OS/1.1.10");return c;}
  private static HttpsURLConnection openDownload(URL u,Tls12Factory tls)throws Exception{for(int i=0;i<5;i++){String h=u.getHost().toLowerCase(Locale.US);if(!h.equals("github.com")&&!h.equals("release-assets.githubusercontent.com")&&!h.equals("objects.githubusercontent.com"))throw new IOException("Unexpected download host");HttpsURLConnection c=connect(u,tls);boolean keep=false;try{int status=c.getResponseCode();if(status==200){keep=true;return c;}if(status!=301&&status!=302&&status!=303&&status!=307&&status!=308)throw new IOException("Download HTTP "+status);String location=c.getHeaderField("Location");if(location==null)throw new IOException("Missing redirect");u=new URL(u,location);}finally{if(!keep)c.disconnect();}}throw new IOException("Too many redirects");}
  private static JSONObject get(String url,int limit,Tls12Factory tls)throws Exception{HttpsURLConnection c=connect(new URL(url),tls);try{c.setRequestProperty("Accept","application/vnd.github+json");int status=c.getResponseCode();if(status!=200)throw new IOException("HTTP "+status);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>limit)throw new IOException("Response too large");out.write(b,0,n);}return new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}}
 }
