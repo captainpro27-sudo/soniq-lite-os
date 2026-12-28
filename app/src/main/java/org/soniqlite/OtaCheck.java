@@ -81,8 +81,9 @@ final class OtaCheck {
  static void reconcileInstalled(Context app){
   try{
    android.content.SharedPreferences p=app.getSharedPreferences("ota",0);
-   PackageInfo current=app.getPackageManager().getPackageInfo(app.getPackageName(),0);
    int verified=p.getInt("verifiedCode",-1), pending=p.getInt("pendingInstallCode",-1);
+   if(verified<=0&&pending<=0)return;
+   PackageInfo current=app.getPackageManager().getPackageInfo(app.getPackageName(),0);
    if(verified>0&&verified<=current.versionCode){
     clearStage(app);
     File apk=new File(app.getFilesDir(),"ota/verified.apk");
