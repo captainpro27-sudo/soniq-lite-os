@@ -19,15 +19,20 @@ public class BootReceiver extends BroadcastReceiver {
   final SharedPreferences p=c.getSharedPreferences("MainActivity",0);
   final long received=SystemClock.elapsedRealtime();
   if(!claimBoot(p)){android.util.Log.i("SoniqLite","Duplicate boot ignored");return;}
+  android.util.Log.i("SoniqLite","Startup profile: boot claim ms="+(SystemClock.elapsedRealtime()-received));
   final PendingResult pending=goAsync();
   new Thread(()->{try{synchronized(STARTUP_LOCK){
   p.edit().putLong("boot_broadcast_ms",received).remove("early_once").remove("light_once").remove("light_armed_id").putString("startup_path","BOOT_COMPLETED standard").remove("boot_check_end_ms").remove("boot_native_ms").remove("boot_top").remove("boot_launch_top").remove("boot_lite_ms").remove("hdmi_request_ms").remove("hdmi_call_ms").putString("boot_outcome","Auto HDMI off or unconfirmed").apply();
   if(!p.getBoolean("auto_hdmi",false)||!p.getBoolean("hdmi_confirmed",false)){p.edit().putBoolean("independent_boot",false).commit();return;}
+   long diagnosticStart=SystemClock.elapsedRealtime();
    try { android.app.ActivityManager am=(android.app.ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE); java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks=am.getRunningTasks(1); if(!tasks.isEmpty()&&tasks.get(0).topActivity!=null)p.edit().putString("boot_top",tasks.get(0).topActivity.flattenToShortString()).apply(); } catch(Exception ignored){}
+   android.util.Log.i("SoniqLite","Startup profile: initial foreground query ms="+(SystemClock.elapsedRealtime()-diagnosticStart));
    int port=p.getInt("gaming_hdmi",1);
    if(port<1||port>3){StartupSafety.safe(p);record(p,"Startup blocked: invalid HDMI port; auto startup disabled");return;}
    p.edit().putLong("boot_lite_ms",SystemClock.elapsedRealtime()).putString("boot_outcome","Checking input").apply();
-   if(!nativeHome(c)){record(p,"Startup blocked: restore SONIQ HOME Companion as preferred HOME using HomeConfig");return;}
+   long homeStart=SystemClock.elapsedRealtime(); boolean homeValid=nativeHome(c);
+   android.util.Log.i("SoniqLite","Startup profile: HOME verification ms="+(SystemClock.elapsedRealtime()-homeStart));
+   if(!homeValid){record(p,"Startup blocked: restore SONIQ HOME Companion as preferred HOME using HomeConfig");return;}
    IndependentStartup.run(c,p,port);
 
   }}catch(Exception|LinkageError e){record(p,"Startup check failed — left untouched");}finally{try{p.edit().putLong("boot_check_end_ms",SystemClock.elapsedRealtime()).apply();PowerDiagnostics.recordBoot(p,received);}finally{pending.finish();}}}).start();
