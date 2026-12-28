@@ -60,10 +60,10 @@ jobs:
           grep -q "^package: name='org.soniqlite'" badging.txt
           grep -q "^sdkVersion:'19'" badging.txt
           sha256sum soniq-lite-rollback.apk > soniq-lite-rollback.apk.sha256
-          grep -q "versionCode='70' versionName='1.2.0-rollback2'" badging.txt
+          grep -q "versionCode='72' versionName='1.2.0-rollback3'" badging.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: soniq-lite-v1.2.0-rollback2
+          name: soniq-lite-v1.2.0-rollback3
           if-no-files-found: error
           path: |
             soniq-lite-rollback.apk
