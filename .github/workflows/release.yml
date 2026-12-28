@@ -41,7 +41,7 @@ jobs:
           export ANDROID_HOME="$sdk_root"
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
           "$sdkmanager_path" --sdk_root="$sdk_root" 'platforms;android-34' 'build-tools;34.0.0'
-          gradle --no-daemon :app:assembleRelease
+          gradle --no-daemon :app:assembleRelease :homecompanion:assembleRelease
       - name: Sign and verify APK
         env:
           KEYSTORE_B64: ${{ secrets.SONIQ_KEYSTORE_B64 }}
@@ -68,12 +68,20 @@ jobs:
           grep -q "^package: name='org.soniqlite'" badging.txt
           grep -q "^sdkVersion:'19'" badging.txt
           sha256sum soniq-lite.apk > soniq-lite.apk.sha256
+          "$bt/zipalign" -f 4 homecompanion/build/outputs/apk/release/homecompanion-release-unsigned.apk home-aligned.apk
+          "$bt/apksigner" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --min-sdk-version 19 --v1-signing-enabled true --out soniq-home.apk home-aligned.apk
+          "$bt/apksigner" verify --min-sdk-version 19 --print-certs soniq-home.apk > home-cert.txt
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' home-cert.txt)" = "$expected"
+          "$bt/aapt" dump badging soniq-home.apk | grep "^package: name='org.soniqhome'"
+          sha256sum soniq-home.apk > soniq-home.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: signed-soniq-lite
           path: |
             soniq-lite.apk
             soniq-lite.apk.sha256
+            soniq-home.apk
+            soniq-home.apk.sha256
       - name: Publish stable release
         if: github.event_name == 'push' || inputs.publish
         env:
@@ -90,13 +98,13 @@ jobs:
           tag="v$version"
           release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft == true and .tag_name == \"$tag\") | .id")
           if [[ -z "$release_id" ]]; then
-            gh release create "$tag" soniq-lite.apk soniq-lite.apk.sha256 --target "$GITHUB_SHA" --title "SONIQ Lite OS v$version" --notes-file notes.txt --draft
+            gh release create "$tag" soniq-lite.apk soniq-lite.apk.sha256 soniq-home.apk soniq-home.apk.sha256 --target "$GITHUB_SHA" --title "SONIQ Lite OS v$version" --notes-file notes.txt --draft
             release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft == true and .tag_name == \"$tag\") | .id")
           fi
           [[ "$release_id" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/releases/$release_id"
           test "$(gh api "$endpoint" --jq '.target_commitish')" = "$GITHUB_SHA"
-          for asset in soniq-lite.apk soniq-lite.apk.sha256; do
+          for asset in soniq-lite.apk soniq-lite.apk.sha256 soniq-home.apk soniq-home.apk.sha256; do
             digest=$(gh api "$endpoint/assets" --paginate --jq ".[] | select(.name == \"$asset\") | .digest")
             test "$digest" = "sha256:$(sha256sum "$asset" | cut -d' ' -f1)"
           done
