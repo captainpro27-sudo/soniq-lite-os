@@ -7,7 +7,7 @@ public class MainActivity extends Activity {
  private Runnable hardwareCheck;
  private boolean lightweight; private boolean lightweightPaused;
  private final Runnable restoreHome=this::restoreNormalHome;
- private void restoreNormalHome(){if(lightweight&&resumed){lightweight=false;showHome();handler.removeCallbacks(tick);tick.run();}}
+ private void restoreNormalHome(){if(lightweight&&resumed){cancelReadinessProbe();lightweight=false;showHome();handler.removeCallbacks(tick);tick.run();}}
  private boolean isCompanionStyleLaunch(Intent i){return i.getComponent()!=null&&getPackageName().equals(i.getComponent().getPackageName())&&MainActivity.class.getName().equals(i.getComponent().getClassName())&&i.getCategories()==null&&(i.getFlags()&Intent.FLAG_ACTIVITY_NEW_TASK)!=0;}
  private boolean beginLightweight(){
   SharedPreferences p=getPreferences(0); Intent i=getIntent();
@@ -19,7 +19,9 @@ public class MainActivity extends Activity {
   handler.postDelayed(restoreHome,12000);return true;
  }
 
- // Alpha3 observation only: no native calls, property writes or startup claims.
+ // Alpha4: observe readiness; optional conservative early launch.
+ private java.util.concurrent.atomic.AtomicBoolean earlyCancel=new java.util.concurrent.atomic.AtomicBoolean(true);
+ private boolean earlyQueued;
  private long readinessDeadline;
  private String lastReadiness;
  private java.lang.reflect.Method readinessGetter;
@@ -32,15 +34,20 @@ public class MainActivity extends Activity {
    for(String key:keys)state.append(key).append('=').append(readinessGetter.invoke(null,key,"Unavailable")).append(' ');
    String snapshot=state.toString();
    if(!snapshot.equals(lastReadiness)){lastReadiness=snapshot;android.util.Log.i("SoniqLite","Readiness profile: elapsed ms="+SystemClock.elapsedRealtime()+" "+snapshot);}
+   if(!earlyQueued&&getPreferences(0).getBoolean("alpha4_early",false)&&snapshot.equals("mstar.hw.init=1 mstar.audio.init=1 init.svc.tvservice=running init.svc.bootanim=stopped service.bootanim.exit=1 mstar.videoadvert.finished=1 mstar.lvds-off=0 sys.boot_completed=1 ")){
+    earlyQueued=true; final java.util.concurrent.atomic.AtomicBoolean token=earlyCancel; final Context app=getApplicationContext(); final SharedPreferences prefs=getPreferences(0);
+    new Thread(()->BootReceiver.tryEarly(app,prefs,token),"alpha4-early").start();
+   }
    handler.postDelayed(this,250);
   }catch(Exception|LinkageError e){android.util.Log.w("SoniqLite","Readiness profile unavailable",e);}
  }};
  private void startReadinessProbe(){
-  if(!lightweight||!getPreferences(0).getBoolean("alpha3_readiness",false))return;
+  if(!lightweight||(!getPreferences(0).getBoolean("alpha3_readiness",false)&&!getPreferences(0).getBoolean("alpha4_early",false)))return;
+  earlyCancel.set(true);earlyCancel=new java.util.concurrent.atomic.AtomicBoolean(false);
   readinessDeadline=SystemClock.elapsedRealtime()+8000;lastReadiness=null;
   handler.removeCallbacks(readinessProbe);handler.post(readinessProbe);
  }
- private void cancelReadinessProbe(){handler.removeCallbacks(readinessProbe);}
+ private void cancelReadinessProbe(){earlyCancel.set(true);handler.removeCallbacks(readinessProbe);}
  private void cancelHardwareCheck(){if(hardwareCheck!=null){handler.removeCallbacks(hardwareCheck);hardwareCheck=null;}}
  static boolean isHomeVisible(){return (active!=null&&active.resumed&&active.home&&!active.explicitExit)||SystemClock.elapsedRealtime()-lastHomePause<500;}
  LinearLayout root; boolean home=true; int blue=0xff2684ff; int theme=0; TextView status; Handler handler=new Handler(); final Runnable tick=new Runnable(){public void run(){updateStatus();handler.postDelayed(this,30000);}};
@@ -119,7 +126,7 @@ public class MainActivity extends Activity {
   r=row();tile(r,"Test HDMI","",()->switchHdmi());tile(r,"Confirm test worked","",()->confirmHdmi());
   r=row();tile(r,"Auto startup",getPreferences(0).getBoolean("auto_hdmi",false)?"On":"Off",()->{if(getPreferences(0).getBoolean("auto_hdmi",false)){getPreferences(0).edit().putBoolean("auto_hdmi",false).putBoolean("light_persistent",false).commit();gamingSetup();}else if(getPreferences(0).getBoolean("hdmi_confirmed",false)&&BootReceiver.nativeHome(this)){getPreferences(0).edit().putBoolean("auto_hdmi",true).commit();gamingSetup();}else Toast.makeText(this,"Confirm HDMI and restore native HOME first",Toast.LENGTH_LONG).show();});
   tile(r,"Home layout",getPreferences(0).getBoolean("gaming_home",true)?"Gaming":"Classic",()->{getPreferences(0).edit().putBoolean("gaming_home",!getPreferences(0).getBoolean("gaming_home",true)).commit();showHome();});
-  r=row();tile(r,"Readiness profiling",getPreferences(0).getBoolean("alpha3_readiness",false)?"On":"Off",()->{SharedPreferences prefs=getPreferences(0);if(!prefs.edit().putBoolean("alpha3_readiness",!prefs.getBoolean("alpha3_readiness",false)).commit())Toast.makeText(this,"Save failed",Toast.LENGTH_LONG).show();gamingSetup();});
+  r=row();tile(r,"Early HDMI trial",getPreferences(0).getBoolean("alpha4_early",false)?"On":"Off",()->{SharedPreferences prefs=getPreferences(0);if(!prefs.edit().putBoolean("alpha4_early",!prefs.getBoolean("alpha4_early",false)).commit())Toast.makeText(this,"Save failed",Toast.LENGTH_LONG).show();gamingSetup();});tile(r,"Readiness profiling",getPreferences(0).getBoolean("alpha3_readiness",false)?"On":"Off",()->{SharedPreferences prefs=getPreferences(0);if(!prefs.edit().putBoolean("alpha3_readiness",!prefs.getBoolean("alpha3_readiness",false)).commit())Toast.makeText(this,"Save failed",Toast.LENGTH_LONG).show();gamingSetup();});
   r=row();tile(r,"Lightweight startup",getPreferences(0).getBoolean("light_persistent",false)?"On":"Off",()->toggleLightweight());tile(r,"Startup timing","",()->startupTiming());tile(r,"Power diagnostics","",()->powerDiagnostics());tile(r,"Back","",()->showHome()).requestFocus();}
  private void toggleLightweight(){
   SharedPreferences p=getPreferences(0); boolean enabled=p.getBoolean("light_persistent",false);
