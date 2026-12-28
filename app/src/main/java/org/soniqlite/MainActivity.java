@@ -8,9 +8,10 @@ public class MainActivity extends Activity {
  private boolean lightweight; private boolean lightweightPaused;
  private final Runnable restoreHome=this::restoreNormalHome;
  private void restoreNormalHome(){if(lightweight&&resumed){lightweight=false;showHome();handler.removeCallbacks(tick);tick.run();}}
+ private boolean isCompanionStyleLaunch(Intent i){return i.getComponent()!=null&&getPackageName().equals(i.getComponent().getPackageName())&&MainActivity.class.getName().equals(i.getComponent().getClassName())&&i.getCategories()==null&&(i.getFlags()&Intent.FLAG_ACTIVITY_NEW_TASK)!=0;}
  private boolean beginLightweight(){
   SharedPreferences p=getPreferences(0); Intent i=getIntent();
-  if(!p.getBoolean("light_persistent",false)||i==null||!Intent.ACTION_MAIN.equals(i.getAction())||!i.hasCategory(Intent.CATEGORY_HOME)||SystemClock.elapsedRealtime()>60000)return false;
+  if(!p.getBoolean("light_persistent",false)||i==null||!Intent.ACTION_MAIN.equals(i.getAction())||(!i.hasCategory(Intent.CATEGORY_HOME)&&!isCompanionStyleLaunch(i))||SystemClock.elapsedRealtime()>60000)return false;
   String id=PowerDiagnostics.read("/proc/sys/kernel/random/boot_id");
   if(id.isEmpty()||"Unavailable".equals(id)||id.equals(p.getString("light_enabled_id",""))||id.equals(p.getString("light_used_id",""))||id.equals(p.getString("startup_handled_boot_id",""))||!IndependentStartup.allowed(p,hdmi())||!BootReceiver.nativeHome(this))return false;
   if(!p.edit().putString("light_used_id",id).putLong("light_home_ms",SystemClock.elapsedRealtime()).commit())return false;
