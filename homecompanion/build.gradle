@@ -1,0 +1,4 @@
+plugins { id 'com.android.application' }
+android { namespace 'org.soniqhome'; compileSdk 34
+ defaultConfig { applicationId 'org.soniqhome'; minSdk 19; targetSdk 19; versionCode 1; versionName '0.1.0' }
+}
