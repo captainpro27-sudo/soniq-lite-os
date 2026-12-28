@@ -2,7 +2,7 @@ package org.soniqlite;
 import android.content.*;
 import android.os.SystemClock;
 public class BootReceiver extends BroadcastReceiver {
- static boolean nativeHome(Context c){try{android.content.pm.ResolveInfo r=c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);return r!=null&&r.activityInfo!=null&&"org.soniqlite".equals(r.activityInfo.packageName)&&"org.soniqlite.MainActivity".equals(r.activityInfo.name);}catch(Exception e){return false;}}
+ static boolean nativeHome(Context c){try{android.content.pm.ResolveInfo r=c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);return r!=null&&r.activityInfo!=null&&"org.soniqhome".equals(r.activityInfo.packageName)&&"org.soniqhome.HomeActivity".equals(r.activityInfo.name);}catch(Exception e){return false;}}
  static final Object STARTUP_LOCK=new Object();
  private static boolean handledThisProcess=false;
  private static synchronized boolean claimBoot(SharedPreferences p){
@@ -27,7 +27,7 @@ public class BootReceiver extends BroadcastReceiver {
    int port=p.getInt("gaming_hdmi",1);
    if(port<1||port>3){StartupSafety.safe(p);record(p,"Startup blocked: invalid HDMI port; auto startup disabled");return;}
    p.edit().putLong("boot_lite_ms",SystemClock.elapsedRealtime()).putString("boot_outcome","Checking input").apply();
-   if(!nativeHome(c)){record(p,"Startup blocked: restore Lite OS as preferred HOME using HomeConfig");return;}
+   if(!nativeHome(c)){record(p,"Startup blocked: restore SONIQ HOME Companion as preferred HOME using HomeConfig");return;}
    IndependentStartup.run(c,p,port);
 
   }}catch(Exception|LinkageError e){record(p,"Startup check failed — left untouched");}finally{try{p.edit().putLong("boot_check_end_ms",SystemClock.elapsedRealtime()).apply();PowerDiagnostics.recordBoot(p,received);}finally{pending.finish();}}}).start();
