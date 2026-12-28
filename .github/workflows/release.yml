@@ -25,7 +25,16 @@ jobs:
           gradle-version: '8.2'
       - name: Build unsigned APK
         run: |
-          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+          set -euo pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager_path="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager_path" ]]; then
+            sdkmanager_path=$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print -quit)
+          fi
+          test -x "$sdkmanager_path"
+          export ANDROID_HOME="$sdk_root"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          "$sdkmanager_path" --sdk_root="$sdk_root" 'platforms;android-34' 'build-tools;34.0.0'
           gradle --no-daemon :app:assembleRelease
       - name: Sign and verify APK
         env:
