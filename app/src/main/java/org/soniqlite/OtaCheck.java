@@ -92,6 +92,23 @@ final class OtaCheck {
    }
   }catch(Exception e){android.util.Log.w("SoniqLite","OTA reconciliation failed",e);}
  }
+ static String storageReport(Context app){
+  android.content.SharedPreferences p=app.getSharedPreferences("ota",0);
+  File dir=new File(app.getFilesDir(),"ota");
+  File verified=new File(dir,"verified.apk");
+  File stage=new File(app.getApplicationInfo().dataDir,"app_installer_stage/update.apk");
+  File[] parts=dir.listFiles((d,n)->n.startsWith("download-")&&n.endsWith(".part"));
+  long bytes=0;int count=0;
+  if(parts!=null)for(File part:parts)if(part.isFile()){count++;bytes+=part.length();}
+  boolean readable=!dir.exists()||parts!=null;
+  return "Installed: "+installed(app)+"\nVerified APK: "+fileStatus(verified)+"\nInstaller copy: "+fileStatus(stage)
+   +"\nPartial downloads: "+(readable?count+" ("+bytes+" bytes)":"Unavailable")
+   +"\nVerified version code: "+p.getInt("verifiedCode",-1)
+   +"\nPending install code: "+p.getInt("pendingInstallCode",-1)
+   +"\nAvailable app storage: "+(app.getFilesDir().getUsableSpace()/1048576)+" MiB"
+   +"\n"+p.getString("lastInstallStatus","No installation result recorded");
+ }
+ private static String fileStatus(File f){return f.exists()?f.length()+" bytes":"Absent";}
  private static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format(Locale.US,"%02x",b&255));return s.toString();}
  private static HttpsURLConnection connect(URL u,Tls12Factory tls)throws Exception{if(!"https".equals(u.getProtocol())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("HTTPS URL required");HttpsURLConnection c=(HttpsURLConnection)u.openConnection();c.setSSLSocketFactory(tls);c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(false);c.setRequestProperty("User-Agent","SONIQ-Lite-OS/1.1.10");return c;}
  private static HttpsURLConnection openDownload(URL u,Tls12Factory tls)throws Exception{for(int i=0;i<5;i++){String h=u.getHost().toLowerCase(Locale.US);if(!h.equals("github.com")&&!h.equals("release-assets.githubusercontent.com")&&!h.equals("objects.githubusercontent.com"))throw new IOException("Unexpected download host");HttpsURLConnection c=connect(u,tls);boolean keep=false;try{int status=c.getResponseCode();if(status==200){keep=true;return c;}if(status!=301&&status!=302&&status!=303&&status!=307&&status!=308)throw new IOException("Download HTTP "+status);String location=c.getHeaderField("Location");if(location==null)throw new IOException("Missing redirect");u=new URL(u,location);}finally{if(!keep)c.disconnect();}}throw new IOException("Too many redirects");}
