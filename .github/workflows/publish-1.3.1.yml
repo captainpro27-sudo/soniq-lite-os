@@ -1,0 +1,41 @@
+name: Publish verified Lite OS 1.3.1
+on:
+  push:
+    branches: ['development/v1.3.0']
+    paths: ['.github/workflows/publish-1.3.1.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EXPECTED_CERT: ${{ vars.SONIQ_CERT_SHA256 }}
+    steps:
+      - name: Retrieve and verify successful build
+        run: |
+          set -euo pipefail
+          test "$(gh run view 52421893588 --json conclusion --jq .conclusion)" = success
+          test "$(gh run view 52421893588 --json headSha --jq .headSha)" = 86822beb9546c062c0a7b29bb8227c9958ebc553
+          gh run download 52421893588 -n soniq-lite-v1.3.1 -D release
+          cd release
+          sha256sum -c soniq-lite.apk.sha256
+          bt="${ANDROID_HOME}/build-tools/34.0.0"
+          if [[ ! -x "$bt/apksigner" ]]; then
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'build-tools;34.0.0'
+          fi
+          "$bt/apksigner" verify --min-sdk-version 19 --print-certs soniq-lite.apk > verified-cert.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' verified-cert.txt)
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr A-F a-f)
+          test -n "$expected"
+          test "$actual" = "$expected"
+          "$bt/aapt" dump badging soniq-lite.apk > verified-badging.txt
+          grep -q "^package: name='org.soniqlite' versionCode='85' versionName='1.3.1'" verified-badging.txt
+      - name: Publish OTA release
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'SONIQ_VERSION_CODE: 85' '' 'Refined daily-use interface, settings and navigation. Experimental hardware development paused.' > notes.txt
+          gh release create v1.3.1 release/soniq-lite.apk release/soniq-lite.apk.sha256 --target 86822beb9546c062c0a7b29bb8227c9958ebc553 --title 'Soniq Lite OS v1.3.1' --notes-file notes.txt --latest
+          gh release view v1.3.1 --json url,assets
