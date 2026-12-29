@@ -15,17 +15,18 @@ final class CecMonitor {
   if(e instanceof InvocationTargetException && e.getCause()!=null)e=e.getCause();
   return e.getClass().getSimpleName()+": "+String.valueOf(e.getMessage());
  }
- synchronized String start(){
+ synchronized String start(){return start(false);}
+ synchronized String start(boolean control){
   if(listener!=null)return "Previous listener still registered; stop first.";
   try{
    Class<?> type=Class.forName("com.mstar.android.tv.TvCecManager");
-   Class<?> iface=Class.forName("com.mstar.android.tvapi.common.listener.OnCecEventListener");
+   Class<?> iface=Class.forName(control?"com.mstar.android.tv.TvCecManager$OnCecCtrlEventListener":"com.mstar.android.tvapi.common.listener.OnCecEventListener");
    for(Method m:iface.getMethods())Log.i(TAG,"Callback signature: "+m.toString());
    if(!iface.isInterface())return "Listener is not an interface; no registration attempted.";
    manager=type.getMethod("getInstance").invoke(null);
    if(manager==null)return "Native manager unavailable.";
-   Method register=type.getMethod("registerOnCecEventListener",iface);
-   unregister=type.getMethod("unregisterOnCecEventListener",iface);
+   Method register=type.getMethod(control?"registerOnCecCtrlEventListener":"registerOnCecEventListener",iface);
+   unregister=type.getMethod(control?"unregisterOnCecCtrlEventListener":"unregisterOnCecEventListener",iface);
    count=0;
    listener=Proxy.newProxyInstance(iface.getClassLoader(),new Class<?>[]{iface},(p,m,args)->{
     String n=m.getName();
@@ -57,7 +58,7 @@ final class CecMonitor {
    });
    accepting.set(true);
    Object result=register.invoke(manager,listener);
-   Log.i(TAG,"CEC registration returned: "+result);
+   Log.i(TAG,"CEC "+(control?"control":"view")+" registration returned: "+result);
    if(!Boolean.TRUE.equals(result)){String cleanup=stop();return "Registration not confirmed: "+result+"; "+cleanup;}
    return "Monitoring active. Test HDMI device activity. Stops after 60 seconds or on leaving this screen.";
   }catch(Exception|LinkageError e){String failure=error(e);String cleanup=stop();return "Registration failed: "+failure+"; "+cleanup;}
